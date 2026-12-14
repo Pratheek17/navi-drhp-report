@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Navi DRHP Deep Dive — Acquisition, Engagement, Lending & Peers</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #ffffff; --surface: #f8f9fa; --surface2: #f1f3f5; --surface-hover: #e9ecef;
+  --text: #1a1a2e; --text-muted: #6b7280;
+  --accent: #4f46e5; --accent-light: #eef2ff; --accent-hover: #4338ca;
+  --border: #e5e7eb; --border-light: #f0f0f0;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.05); --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
+  --radius: 8px; --radius-lg: 12px;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: var(--font); background: var(--surface); color: var(--text); line-height: 1.6; }
+.hero { text-align:center; padding:48px 20px 32px; background:var(--bg); border-bottom:1px solid var(--border); }
+.hero h1 { font-size:1.8rem; font-weight:700; color:var(--text); margin-bottom:6px; }
+.hero p { color:var(--text-muted); font-size:0.95rem; max-width:680px; margin:0 auto; }
+.stats { display:flex; justify-content:center; gap:32px; margin-top:20px; flex-wrap:wrap; }
+.stat-num { font-size:1.6rem; font-weight:700; color:var(--accent); }
+.stat-label { font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px; }
+.controls { position:sticky; top:0; z-index:100; background:rgba(255,255,255,0.95); backdrop-filter:blur(10px); border-bottom:1px solid var(--border); padding:10px 20px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; }
+.controls input { background:var(--surface); border:1px solid var(--border); color:var(--text); padding:7px 14px; border-radius:var(--radius); font-size:0.85rem; width:260px; outline:none; }
+.controls input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-light); }
+.controls button { background:var(--bg); border:1px solid var(--border); color:var(--text-muted); padding:7px 14px; border-radius:var(--radius); cursor:pointer; font-size:0.8rem; transition:all 0.15s; }
+.controls button:hover, .controls button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+.container { max-width:960px; margin:0 auto; padding:20px 16px; }
+.card { background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-lg); margin-bottom:10px; box-shadow:var(--shadow-sm); transition:all 0.2s; }
+.card:hover { box-shadow:var(--shadow-md); }
+.card-header { padding:18px 24px; cursor:pointer; position:relative; }
+.card-title { font-size:1.1rem; font-weight:600; color:var(--text); margin:0; padding-right:24px; }
+.card-subtitle { font-size:0.85rem; color:var(--text-muted); margin:2px 0 0; }
+.card-meta { display:flex; gap:8px; align-items:center; margin-bottom:4px; }
+.card-toggle { position:absolute; right:20px; top:50%; transform:translateY(-50%); font-size:1.1rem; color:var(--text-muted); transition:transform 0.3s; }
+.card.open .card-toggle { transform:translateY(-50%) rotate(180deg); }
+.card-body { max-height:0; overflow:hidden; transition:max-height 0.4s ease; }
+.card.open .card-body { max-height:50000px; }
+.badge { font-size:0.65rem; text-transform:uppercase; letter-spacing:0.8px; padding:2px 8px; border-radius:4px; font-weight:600; }
+.badge-primary { background:var(--accent-light); color:var(--accent); }
+.badge-secondary { background:#f0fdf4; color:#16a34a; }
+.badge-muted { background:var(--surface2); color:var(--text-muted); }
+.badge-danger { background:#fef2f2; color:#dc2626; }
+.badge-warn { background:#fffbeb; color:#d97706; }
+.bullets-container { padding:0 24px 20px; }
+.bullet { border-left:3px solid var(--border); padding:10px 14px; margin-bottom:3px; cursor:pointer; border-radius:0 var(--radius) var(--radius) 0; transition:all 0.15s; position:relative; }
+.bullet:hover { background:var(--surface); border-left-color:var(--accent); }
+.bullet.expanded { background:var(--surface); border-left-color:var(--accent); }
+.bullet-summary { display:flex; align-items:flex-start; gap:10px; }
+.bullet-num { background:var(--accent-light); color:var(--accent); min-width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.72rem; font-weight:600; flex-shrink:0; }
+.bullet.hl .bullet-num { background:#f0fdf4; color:#16a34a; }
+.bullet.ll .bullet-num { background:#fef2f2; color:#dc2626; }
+.bullet.wo .bullet-num { background:#fffbeb; color:#d97706; }
+.bullet-text { font-size:0.9rem; flex:1; }
+.bullet-arrow { color:var(--text-muted); font-size:0.75rem; transition:transform 0.3s; flex-shrink:0; margin-top:4px; }
+.bullet.expanded .bullet-arrow { transform:rotate(180deg); }
+.bullet-detail { max-height:0; overflow:hidden; transition:max-height 0.35s ease; }
+.bullet.expanded .bullet-detail { max-height:5000px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+.bullet-detail p { font-size:0.88rem; line-height:1.75; color:var(--text-muted); margin-bottom:6px; }
+.chart-container { padding:16px 24px; }
+.chart-title { font-size:0.9rem; color:var(--accent); margin-bottom:10px; font-weight:600; }
+.chart-note { font-size:0.75rem; color:var(--text-muted); margin-top:6px; font-style:italic; }
+canvas { max-width:100%; height:auto !important; }
+.section-label { text-align:center; padding:28px 0 12px; color:var(--text-muted); font-size:0.8rem; font-weight:600; text-transform:uppercase; letter-spacing:2px; }
+table.cmp { width:100%; border-collapse:collapse; font-size:0.82rem; margin:8px 0; }
+table.cmp th { background:var(--surface2); text-align:left; padding:8px 10px; font-weight:600; border-bottom:2px solid var(--border); white-space:nowrap; }
+table.cmp td { padding:7px 10px; border-bottom:1px solid var(--border-light); }
+table.cmp tr td:first-child { color:var(--text-muted); }
+table.cmp td.best { color:#16a34a; font-weight:600; }
+table.cmp td.worst { color:#dc2626; font-weight:600; }
+.legend-strip { display:flex; gap:16px; justify-content:center; padding:10px 0 0; flex-wrap:wrap; }
+.legend-strip span { font-size:0.75rem; color:var(--text-muted); }
+.dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+@media (max-width:640px) {
+  .hero h1 { font-size:1.4rem; }
+  .controls input { width:100%; }
+  .card-header { padding:14px 16px; }
+  .bullets-container { padding:0 12px 16px; }
+  .stats { gap:18px; }
+  table.cmp { font-size:0.72rem; }
+  table.cmp th, table.cmp td { padding:5px 6px; }
+}
+@media print { .card-body { max-height:none !important; } .controls { display:none; } }
+/* Commenting UI */
+.comment-btn { display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); background:var(--accent); color:#fff; border:none; border-radius:var(--radius); padding:4px 10px; font-size:0.7rem; cursor:pointer; z-index:10; }
+.bullet:hover .comment-btn { display:block; }
+.comment-form { margin-top:8px; display:flex; gap:6px; }
+.comment-form textarea { flex:1; border:1px solid var(--border); border-radius:var(--radius); padding:6px 10px; font-size:0.82rem; font-family:var(--font); resize:vertical; min-height:36px; }
+.comment-form button { background:var(--accent); color:#fff; border:none; border-radius:var(--radius); padding:6px 14px; font-size:0.78rem; cursor:pointer; }
+.comment-form button:hover { background:var(--accent-hover); }
+.comment-toast { position:fixed; bottom:20px; right:20px; background:#10b981; color:#fff; padding:10px 20px; border-radius:var(--radius); font-size:0.85rem; z-index:9999; animation:fadeOut 2s 1s forwards; }
+@keyframes fadeOut { to { opacity:0; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <h1>Navi DRHP Deep Dive</h1>
+  <p>Navi Limited &middot; DRHP filed with SEBI Dec 10-11, 2026 &middot; &#8377;3,000 Cr fresh issue (no OFS) &middot; 678 pages, fully indexed. All figures sourced from the DRHP unless flagged. Periods: H1 FY27 = six months ended Sep 30, 2026.</p>
+  <div class="stats">
+    <div><div class="stat-num">&#8377;28,802 Cr</div><div class="stat-label">Total Lending AUM</div></div>
+    <div><div class="stat-num">40.05M</div><div class="stat-label">UPI MTUs (Sep-26)</div></div>
+    <div><div class="stat-num">1.91M</div><div class="stat-label">Active Borrowers</div></div>
+    <div><div class="stat-num">17 mo</div><div class="stat-label">Behavioural Tenure</div></div>
+    <div><div class="stat-num">12.21%</div><div class="stat-label">MTUs Loan-Eligible</div></div>
+  </div>
+  <div class="legend-strip">
+    <span><span class="dot" style="background:#16a34a"></span>Highlight</span>
+    <span><span class="dot" style="background:#dc2626"></span>Lowlight</span>
+    <span><span class="dot" style="background:#d97706"></span>Watch out</span>
+  </div>
+</div>
+
+<div class="controls">
+  <input type="text" id="search" placeholder="Search the report..." oninput="filterItems()">
+  <button onclick="filterCategory(0)" class="active" data-filter="0" id="btn-all">All</button>
+  <button onclick="filterCategory(1)" data-filter="1">User Acquisition</button>
+  <button onclick="filterCategory(2)" data-filter="2">Engagement &amp; Growth</button>
+  <button onclick="filterCategory(3)" data-filter="3">Lending</button>
+  <button onclick="filterCategory(4)" data-filter="4">Peers</button>
+  <button onclick="expandAll()">Expand All</button>
+  <button onclick="collapseAll()">Collapse All</button>
+</div>
+
+<div class="container">
+
+<div class="section-label">Part 1 &middot; User Acquisition</div>
+
+<div class="card" data-category="1" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-secondary">Highlights</span></div>
+    <h3 class="card-title">Acquisition engine: UPI as a 40M-user sieve at near-zero marginal CAC</h3>
+    <p class="card-subtitle">0.02% to 4.82% UPI share in 30 months; 82.7% of new borrowers arrive via UPI</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">181.77M registered users, 274.06M lifetime downloads; MTUs grew 36x in 30 months (1.11M to 40.05M)</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Registered users scaled 63.01M (FY24) to 85.93M (FY25) to 144.74M (FY26) to 181.77M (Sep-26). Navi became the 4th-largest UPI app by volume in October 2024 and has held the rank since &mdash; faster share capture than any UPI app between FY24 and FY26 (Redseer). Market share: 0.02% (Mar-24) to 3.56% (Mar-26) to 4.82% (Sep-26). App ratings 4.50 on both stores with 6.9M reviews.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">82.70% of first-time personal loan customers in H1 FY27 were UPI-onboarded &mdash; the funnel demonstrably feeds lending</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>This is the single most important acquisition stat in the filing. The lending business's new-customer origination has been nearly fully re-plumbed through the UPI funnel. The DRHP positions this as acquiring customers "without incurring incremental customer acquisition cost per product," reducing dependence on paid one-time digital ads. With a 17-month behavioural loan tenure (see Lending), cheap re-origination is not a nice-to-have &mdash; it is the business model.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Sequencing advantage: lending was built and monetised first (2020), UPI bolted on later (2024) &mdash; the reverse of the Paytm/PhonePe playbook</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The DRHP draws this contrast explicitly: fintechs historically used UPI as acquisition before cross-selling, deferring monetisation; Navi "identified and monetised opportunities across our financial services business first," approaching UPI "not as a prerequisite for monetisation, but as a customer acquisition and engagement channel." Practical consequence: no pressure to monetise payments directly (zero-MDR regime is irrelevant to the P&amp;L), and every UPI rupee spent is judged as lending CAC.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="1" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-danger">Lowlights</span></div>
+    <h3 class="card-title">Acquisition is rewards-fuelled and the spend line is steepening</h3>
+    <p class="card-subtitle">A&amp;M expense tripled YoY; Navi Coins are redeemable for cash</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">Advertisement, marketing &amp; publicity spend: &#8377;197.6 Cr (FY25) to &#8377;555.6 Cr (FY26) to &#8377;445.5 Cr in H1 FY27 alone (17.59% of revenue, annualising toward &#8377;900 Cr)</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The objects-of-issue section confirms this line includes the rewards and incentive programmes (Navi Coins, referral bonuses). The MTU ramp and the spend ramp are the same curve: spend tripled as MTUs went 10.68M to 40.05M. Per-user economics remain modest (~&#8377;21/MTU/month all-in, under &#8377;1 per transaction) &mdash; this is not Paytm-2017 burn &mdash; but the direction and the stated intent to increase it are unambiguous.</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Navi Coins are literal cashback: earned on eligible UPI transactions and "redeemed for cash in their bank account"</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The reward stack: (i) transaction rewards (Navi Coins, cash-redeemable), (ii) referral bonuses both sides, (iii) campaign offers (IPL Powerplay card collection, Diwali Dhamaka, Super Sunday recharge cashback). A "proprietary retention model" sizes rewards per user on expected retention impact &mdash; i.e., engagement is an explicitly purchased output, optimised per head.</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">88% of the acquired base cannot be monetised through credit &mdash; only 12.21% of MTUs meet personal-loan eligibility</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Eligibility share rose from 5.54% (Mar-24) to 12.21% (Sep-26) &mdash; framed as data-driven improvement, but the complement is the real number: 7 of 8 UPI users remain un-lendable even after two years of behavioural data. The acquisition machine's efficiency must therefore be judged on cost per eligible borrower surfaced, not cost per MTU: ~4.9M eligible users from a 40M funnel.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="1" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-warn">Watch outs</span></div>
+    <h3 class="card-title">Acquisition watch outs</h3>
+    <p class="card-subtitle">&#8377;580 Cr of IPO money doubles down; platform and regulatory dependencies</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">&#8377;580 Cr of IPO proceeds earmarked for customer acquisition/retention/promotion over FY28-30 &mdash; public money funding cashback</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Stated purpose includes "(a) increasing retention of existing customers on Navi UPI and (b) driving adoption of Navi UPI from new users." The risk factor section concedes the spend "may not result in a commensurate increase in user acquisition and retention, transaction volumes or revenue." Watch the reward-taper test post-listing: what happens to MTU and the 82.7% borrower-onboarding share if rewards normalise.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">NPCI dependency: UPI rails, localization/audit mandates, and potential market-share or incentive-structure changes sit outside Navi's control</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Risk factors flag NPCI certification/audit requirements and rule changes. A proposed MDR framework is discussed in the industry section as a potential (secondary) revenue stream &mdash; but equally, NPCI volume-cap enforcement on top UPI apps, if revived, would bite a #4 app growing at this rate. Google Play distribution concentration is separately flagged.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Acquisition quality vs quantity: the funnel increasingly reaches beyond-metro, less-carded India &mdash; growth in users is not growth in lendable users</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>96.77% of PIN codes serviced; 72.37% of H1 FY27 loans originated outside the top-10 cities. New cohorts likely skew less carded than the 74.49% card-holding stock of lending customers (stock includes pre-UPI vintages). The hard constraint: only 0.44% of borrowers are new-to-credit &mdash; Navi does not underwrite bureau-invisible users, so the un-carded UPI masses stay un-lendable regardless of funnel scale.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-label">Part 2 &middot; Engagement &amp; Growth</div>
+
+<div class="card" data-category="2" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-secondary">Highlights</span></div>
+    <h3 class="card-title">Engagement intensity is real: ~28.6 transactions per active user per month</h3>
+    <p class="card-subtitle">1,145.93M transactions in Sep-26 across 40.05M MTUs</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">Transaction frequency, not the retention headline, is the defensible engagement claim: near-daily usage per active</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Monthly volume grew 3.00M (Mar-24) to 1,145.93M (Sep-26). H1 FY27 total transactions: 5,672M. Frequency at ~28.6 txns/MTU/month puts Navi in genuine daily-utility territory (scan-and-pay, P2P, recharges, bills, AutoPay). This frequency is what keeps the app top-of-mind and feeds the loan-offer surface.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Eligibility overlap compounding: loan-eligible share of MTUs doubled from 5.54% to 12.21% in 30 months</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The DRHP attributes this to "deeper insights into customer financial profiles and behaviour as engagement across the Navi ecosystem increases." If the trend holds, each cohort-month of UPI behavioural data expands the lendable pool without new acquisition spend &mdash; the strongest version of the engagement-to-lending flywheel argument.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">The ecosystem has non-lending legs growing from a small base: insurance GWP &#8377;140 Cr H1 (2x YoY), 0.99M policies, AMC assets &#8377;9,686 Cr</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Health insurance runs on a 10,700-hospital cashless network; "Check Your CIBIL" has 16.38M users as an engagement touchpoint. AMC assets grew from &#8377;5,359 Cr (FY24) to &#8377;9,686 Cr (Sep-26). All small vs lending, but they diversify the engagement surface beyond payments.</p></div>
+      </div>
+    </div>
+    <div class="chart-container">
+      <div class="chart-title">Navi UPI scale-up: MTUs vs loan-eligible share</div>
+      <canvas id="chartMtu" height="220"></canvas>
+      <div class="chart-note">MTU in millions (bars, left); % of MTUs eligible for a personal-loan offer (line, right). Source: DRHP.</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="2" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-danger">Lowlights</span></div>
+    <h3 class="card-title">The 97.43% "retention" headline is metric dressing</h3>
+    <p class="card-subtitle">Activity metric on the whole base, single month, no cohort disclosure anywhere</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">It is not M1 retention: the denominator is all September-2026 transactors, not a new-user cohort, and any single repeat transaction in 30 days counts</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Verbatim (p.178): "in the month of September 2026, 97.43% of customers who transacted on Navi UPI returned to make another UPI transaction within the next 30 days." At 28.6 transactions per active per month, a repeat within 30 days is near-tautological &mdash; the metric restates "monthly lapse of actives is 2.6%." Any scaled habitual UPI app would print mid-90s here; they simply do not publish it.</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Zero cohort disclosure in 678 pages: no new-user M1/M3, no vintage curves, no DAU/MAU, no retention net of rewards</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The marketing section references "continuous tracking of funnel conversion and user cohorts" &mdash; so the data exists internally &mdash; but none is disclosed. The single flattering activity stat was chosen for a single flattering month (Sep-26, their best share month, with the 30-day window spilling into festive October). Treat all engagement claims through this selection-bias lens.</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Engagement is reward-lubricated by design: per-user reward sizing optimised on "expected impact of a reward on customer retention"</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Cheap per head (~&#8377;21/MTU/month all-in) but structurally load-bearing: rewards, cashback, Navi Coins and festive campaigns are named as the engagement pillar. The un-rewarded steady-state engagement level is unknowable from this document.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="2" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-warn">Watch outs</span></div>
+    <h3 class="card-title">Engagement watch outs</h3>
+    <p class="card-subtitle">What to demand in the RHP roadshow / anchor diligence</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">Demand vintage-level UPI cohort retention and the reward-taper sensitivity &mdash; the two numbers that would validate or kill the flywheel story</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Specifically: M1/M3/M6 retention of newly acquired UPI users by quarter of acquisition; MTU trend in months where campaign spend dipped; and conversion rate of eligible users (12.21%) to actual borrowers over time. None are in the DRHP.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Growth optics flatter: H1 FY27 doubling is partly rebound off the RBI-order-suppressed FY25/H1 FY26 base</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The RBI's October 2024 order (ban on sanction/disbursal at Navi Finserv, lifted Dec 2024) depressed H2 FY25 and the FY26 run-in: AUM, disbursements, borrowers and PAT were all impacted per the DRHP's own table. YoY growth rates off that base (AUM +97%, income +96%) overstate the steady-state trajectory. Use FY24-to-H1FY27 CAGRs instead.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Insurance policy count whipsaw (2.60M FY24 to 0.08M FY25 to 0.99M H1 FY27) suggests product strategy churn in the non-lending legs</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>A 97% collapse and partial rebuild in policies sold across three years is a strategy reset, not seasonality. The cross-sell narrative beyond personal loans should be treated as unproven until the insurance and AMC attach rates per UPI user are disclosed.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-label">Part 3 &middot; Lending</div>
+
+<div class="card" data-category="3" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-secondary">Highlights</span></div>
+    <h3 class="card-title">A genuinely prime book with bank-like asset quality and real underwriting differentiation</h3>
+    <p class="card-subtitle">&#8377;28,802 Cr AUM &middot; GS3 1.31% / NS3 0.17% &middot; NBFC ROA 4.80%, ROE 20.69% (H1 ann.)</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">Borrower quality is verifiably prime: 68.6% of FY26 disbursals by value to CIBIL 750+; 71.49% of PL AUM at 750+; 0.44% new-to-credit; 74.49% hold a bank credit card</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>TransUnion CIBIL comparison: Navi's 68.6% above-750 share beats banks (65.5%) and crushes NBFCs (54.7%). 65.03% salaried, 64.95% income above &#8377;6L, 57.49% bank with HDFC/ICICI/SBI. Note the DRHP never uses a 700-score threshold &mdash; claims circulating of "98% above 700" are not in this document.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Asset quality holds against banks: 6MOB PAR30 of 1.0% for FY26 cohorts (banks 0.7%, NBFCs 2.9%); GS3 1.31%, NS3 0.17%</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The underwriting exhibit: internal risk score separates best-to-worst quintile 6MOB PAR30 by 9.7x vs 1.4x for bureau-score quintiles on the same cohort &mdash; the document's strongest evidence of non-bureau alpha (application, alternate, geo-location, banking behaviour, proprietary data; 37.54M credit decisions/day; 99.89% decisioned under 30 seconds). D0 collection efficiency 96.00%, D30 at 99.52%.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">The NBFC is solidly profitable and the consolidated P&amp;L just swung positive: NBFC PAT &#8377;437 Cr in H1 (ROA 4.80%, ROE 20.69% annualised); consol PBT +&#8377;249 Cr vs -&#8377;283 Cr YoY</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Credit cost ratio improved from 6.38% (FY25) to 3.55% (FY26) to 3.64% (H1 ann.). Navi Finserv carries a Crisil A+ (among the highest in the digital-lending peer set), is the only peer to have issued public NCDs (&#8377;1,500 Cr cumulative), and co-lending has scaled to &#8377;1,323 Cr/month average in H1 FY27 (from &#8377;470 Cr/month in FY26), diversifying funding.</p></div>
+      </div>
+      <div class="bullet hl" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">4</span><span class="bullet-text">Demonstrated risk discipline: pre-emptively cut sub-&#8377;50k disbursals from 28.03% to 14.97% of mix ahead of the RBI risk-weight hike</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Between Q2 FY24 and Q2 FY25, moderated small-ticket lending in response to emerging cohort stress &mdash; before the RBI's November 2023 risk-weight increase (100% to 125%) made it expensive. Ticket mix shifted decisively: 2L+ loans now ~70% of sanctioned value (H1 FY27) vs 41% (FY24). Average ticket &#8377;153,346, tenure ~35 months at disbursement.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="3" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-danger">Lowlights</span></div>
+    <h3 class="card-title">The treadmill: 62% of the opening book ran off in six months</h3>
+    <p class="card-subtitle">Behavioural tenure ~17 months vs ~35 contractual; net credit formation only 41% of gross disbursals</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">H1 FY27 flow math: &#8377;21,215 Cr disbursed, AUM up only &#8377;8,760 Cr &mdash; &#8377;12,455 Cr of principal ran off in six months (~100% of average AUM annualised)</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Both metrics include on-book plus off-book (DA/co-lending), so the gap is genuine run-off, not an off-book artifact. FY26 showed the same: &#8377;14,749 Cr run-off against &#8377;11,516 Cr opening AUM (128%). The book turns over roughly annually. The DRHP concedes the mechanism: "as we do not levy foreclosure charges, customers have the flexibility to prepay their loans, resulting in a lower behavioural tenure of approximately 17 months."</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Top-up dependence: repeat AUM is 69.86% of PL AUM; 9.16M lifetime loans across 4.37M customers; gross disbursals double-count refinanced principal</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>"Fresh, repeat and top-up" is a formal underwriting segmentation, and pre-qualified top-up offers are explicitly positioned as the defence against balance-transfer refinancing by competitors. Consequence: headline disbursement growth materially overstates new credit relationships. Fresh-vs-top-up ATS and volume splits are not disclosed.</p></div>
+      </div>
+      <div class="bullet ll" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">A perpetually young book flatters seasoning metrics; leverage is building (D/E 2.20 FY24 to 3.19 Sep-26) and cost of borrowings is 11.25%</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>A book that churns in ~17 months never fully seasons &mdash; 6MOB PAR30 comparisons vs banks (whose books sit for years) carry an inherent youth bias. Meanwhile the lowest-yield position among digital peers plus 11.25% funding cost compresses spread, making the model dependent on velocity and credit-cost discipline simultaneously. FY26 consolidated loss was &#8377;424 Cr (PBT) &mdash; one half-year of consolidated profit (H1 FY27, &#8377;249 Cr PBT) is the entire profitability track record at group level.</p></div>
+      </div>
+    </div>
+    <div class="chart-container">
+      <div class="chart-title">Disbursals vs net AUM added (&#8377; Cr)</div>
+      <canvas id="chartRunoff" height="210"></canvas>
+      <div class="chart-note">Run-off = opening AUM + disbursals - closing AUM. All on Total Lending AUM basis (on-book + off-book). Source: DRHP KPI table.</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="3" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-warn">Watch outs</span></div>
+    <h3 class="card-title">Lending watch outs</h3>
+    <p class="card-subtitle">Regulatory precedent, revolving-credit proposal, promoter overhang</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">RBI has already stopped this business once: the October 2024 order banned sanction/disbursal at Navi Finserv and dented two fiscal halves</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The DRHP quantifies the impact across AUM, disbursements, borrowers, NPAs and PAT. The restriction was lifted, but the precedent matters for a model that depends on uninterrupted origination velocity: a 17-month book shrinks fast when the tap is closed &mdash; which is also why the FY25 numbers look the way they do.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">RBI's August 2026 proposal on revolving credit / Credit Line on UPI (CLOU) hangs over the next product leg (Navi Trezo)</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Industry projections in the DRHP "do not yet reflect the RBI's August 2026 proposal on revolving" credit; CLOU is currently structured as non-revolving precisely because only card issuers may offer revolving credit. Trezo (pre-approved credit line on UPI via partner bank) is the product that would most directly collide with the card-issuer perimeter &mdash; regulatory resolution here reshapes the UPI-credit opportunity for everyone, CRED included.</p></div>
+      </div>
+      <div class="bullet wo" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Promoter and structure: Sachin Bansal 81.13% pre-issue with a disclosed ED/FEMA adjudication matter; filing under Reg 6(2); secured lending still only 10.18% of AUM</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>The promoter matter is before the Adjudicating Authority (objections filed Feb-25). Reg 6(2) means Navi does not meet SEBI's profitability/net-worth track for the main-board route &mdash; QIB-heavy allocation follows. Home loans/LAP at 10.18% of AUM lead the digital peer set but remain sub-scale as a diversifier. Also note &#8377;500 Cr of proceeds goes to holdco debt repayment and &#8377;1,200 Cr to recapitalising Navi Finserv &mdash; the raise is substantially balance-sheet fuel.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-label">Part 4 &middot; Navi vs Recently Listed Lending Platforms</div>
+
+<div class="card" data-category="4" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-primary">Comparison</span></div>
+    <h3 class="card-title">Three models, one table: Navi (balance-sheet prime) vs Moneyview (marketplace) vs Kissht (small-ticket)</h3>
+    <p class="card-subtitle">Moneyview listed Oct 1, 2026 (+62% debut, 98x subscribed); Kissht/OnEMI listed May 8, 2026 (+12% debut)</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container" style="padding-top:12px">
+      <table class="cmp">
+        <tr><th>Metric (H1 FY27 unless noted)</th><th>Navi</th><th>Moneyview</th><th>Kissht (OnEMI)</th><th>Bajaj Finance</th><th>Poonawalla</th></tr>
+        <tr><td>Total Lending AUM (&#8377; Cr)</td><td class="best">28,802</td><td>23,892</td><td>9,317</td><td>584,624</td><td>74,008</td></tr>
+        <tr><td>H1 Disbursements (&#8377; Cr)</td><td>21,215</td><td>14,853</td><td>8,423</td><td>N.A.</td><td>N.A.</td></tr>
+        <tr><td>Registered users (M)</td><td>181.8</td><td>149.1</td><td>79.5</td><td>N.A.</td><td>N.A.</td></tr>
+        <tr><td>Active borrowers (M)</td><td>1.91</td><td>N.A.</td><td class="best">3.61</td><td>N.A.</td><td>N.A.</td></tr>
+        <tr><td>Consol. total income H1 (&#8377; Cr)</td><td>2,598</td><td>2,211</td><td>1,417</td><td>47,742</td><td>4,962</td></tr>
+        <tr><td>Consol. PBT H1 (&#8377; Cr)</td><td>249</td><td class="best">502</td><td>282</td><td>16,686</td><td>913</td></tr>
+        <tr><td>Consol. PBT FY26 (&#8377; Cr)</td><td class="worst">(424)</td><td>327</td><td>377</td><td>25,817</td><td>724</td></tr>
+        <tr><td>NBFC on-book gross loans (&#8377; Cr)</td><td>16,094</td><td>6,036</td><td>3,620 (FY26)</td><td>376,792 (FY26)</td><td>70,516</td></tr>
+        <tr><td>On-book as % of AUM</td><td>56%</td><td class="best">25% (capital-light)</td><td>~51% (FY26)</td><td>&mdash;</td><td>~95%</td></tr>
+        <tr><td>Gross Stage 3</td><td class="best">1.31%</td><td>2.74% (FY26)</td><td>2.15%</td><td>1.33%</td><td>1.20%</td></tr>
+        <tr><td>Net Stage 3</td><td class="best">0.17%</td><td>0.65% (FY26)</td><td>0.34%</td><td>0.53%</td><td>0.61%</td></tr>
+        <tr><td>Credit cost ratio</td><td>3.64%</td><td>N.A.</td><td class="worst">15.89% (FY26)</td><td>N.A.</td><td>N.A.</td></tr>
+        <tr><td>NBFC ROE (annualised)</td><td class="best">20.69%</td><td>N.A.</td><td>14.18% (FY26)</td><td>20.30%</td><td>5.85% (FY26)</td></tr>
+        <tr><td>D/E (x)</td><td>3.19</td><td>3.36</td><td class="best">1.23</td><td>3.34</td><td>4.30</td></tr>
+      </table>
+      <p style="font-size:0.75rem;color:var(--text-muted);font-style:italic;margin:4px 0 12px">All figures from the Navi DRHP's own listed-peer KPI comparison (pages 192-195 of the document), which sources each peer's exchange filings, prospectuses and investor datapacks. SBI Cards omitted here (card issuer, different model). Listing-debut facts from public IPO coverage.</p>
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">1</span><span class="bullet-text">Moneyview is the capital-light foil: 75% off-book marketplace, consolidated-profitable every year, and the market paid up (listed +62%, 98x subscribed)</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Moneyview manages &#8377;23,892 Cr of AUM with only &#8377;6,036 Cr on its own NBFC (Whizdm) &mdash; the inverse of Navi's 56% on-book. It out-earns Navi at group level (H1 PBT &#8377;502 Cr vs &#8377;249 Cr) on a smaller book, because distribution income needs no capital. The catch in Navi's own table: Moneyview's GS3 deteriorated 0.94% (FY24) to 1.88% (FY25) to 2.74% (FY26) &mdash; the marketplace model's credit quality is drifting the wrong way just as the cycle matured, and its skin-in-the-game book is 2x worse than Navi's on gross NPAs.</p></div>
+      </div>
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">2</span><span class="bullet-text">Kissht is the small-ticket contrast: 3.61M active borrowers on a &#8377;9,317 Cr book (implied exposure ~&#8377;26k/borrower vs Navi's ~&#8377;1.5L) &mdash; and FY26 credit cost of 15.89%</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Kissht serves nearly 2x Navi's borrower count with a third of the AUM: classic high-yield, high-churn, high-credit-cost small-ticket lending. It is profitable (H1 PBT &#8377;282 Cr) because pricing covers the 15.89% credit cost &mdash; the model Navi deliberately exited when it cut sub-&#8377;50k disbursals. Market reception was correspondingly cooler: +12% debut (May 8, 2026, &#8377;171 issue price, ~&#8377;3,200 Cr market cap) vs Moneyview's +62%.</p></div>
+      </div>
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">3</span><span class="bullet-text">Navi's pitch triangulates: Bajaj-like asset quality and ROE, Moneyview-like platform scale, but with balance-sheet capital intensity and only six months of group profitability</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Against the anchors: Navi's NBFC ROA (4.80%) approaches Bajaj (5.50%) and beats SBI Cards (4.20%); its NS3 (0.17%) is the best on the page. What it lacks is track record &mdash; Bajaj has decades, Navi has one profitable half at consolidated level, with payments/insurance still absorbing lending profits. The &#8377;1,200 Cr recapitalisation of Navi Finserv plus D/E already at 3.19 shows the model eats capital as it grows &mdash; the structural cost of choosing Navi's model over Moneyview's.</p></div>
+      </div>
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">4</span><span class="bullet-text">For the CRED lens: none of the three monetises payments TPV; all three monetise bureau-visible prime-adjacent borrowers found through different funnels</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Navi finds them via a 40M-user UPI sieve (12.21% lendable); Moneyview via performance marketing into a marketplace; Kissht via small-ticket graduation. The common thread: distribution cost per eligible prime borrower is the competitive variable, and underwriting data depth (Navi's claimed 9.7x separation) is the margin variable. A pre-filtered carded base is an asset on the first; proprietary repayment/banking behaviour data is the asset on the second. TPV per se appears in none of these models as an underwriting or monetisation input.</p></div>
+      </div>
+    </div>
+    <div class="chart-container">
+      <div class="chart-title">Profitability vs asset quality (H1 FY27 / latest)</div>
+      <canvas id="chartPeers" height="230"></canvas>
+      <div class="chart-note">Consolidated H1 FY27 PBT (&#8377; Cr, bars) and Gross Stage 3 ratio (%, line). Moneyview GS3 is FY26 (latest disclosed). Source: Navi DRHP peer table.</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-category="4" onclick="this.classList.toggle('open')">
+  <div class="card-header">
+    <div class="card-meta"><span class="badge badge-muted">Verdict</span></div>
+    <h3 class="card-title">Synthesis: what the DRHP actually proves, and what it conspicuously does not</h3>
+    <p class="card-subtitle">The six-line summary</p>
+  </div>
+  <div class="card-body">
+    <div class="bullets-container">
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">&#10003;</span><span class="bullet-text">Proven: prime borrower selection, bank-adjacent asset quality, NBFC-level profitability, a UPI funnel that now originates 83% of new borrowers, and real non-bureau underwriting separation</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>These claims are internally consistent, third-party corroborated (TransUnion CIBIL), and survive cross-checking across sections of the document.</p></div>
+      </div>
+      <div class="bullet" onclick="event.stopPropagation(); this.classList.toggle('expanded')">
+        <div class="bullet-summary"><span class="bullet-num">?</span><span class="bullet-text">Unproven: durable UPI cohort retention without rewards, cross-sell beyond personal loans, group-level profitability through a credit cycle, and the economics of lending to anyone outside the bureau-visible prime pool</span><span class="bullet-arrow">&#9662;</span></div>
+        <div class="bullet-detail"><p>Every disclosed engagement metric is an activity metric; every disclosed lending strength sits on a book that churns in ~17 months and has existed at scale for under six years, with one RBI stoppage already in the history. The 88% of the UPI base that cannot be lent to is the boundary of the current model &mdash; the IPO prices the option that data eventually shrinks that boundary.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script>
+let activeFilter = 0;
+function filterItems() {
+  const q = document.getElementById('search').value.toLowerCase();
+  document.querySelectorAll('.card').forEach(card => {
+    const text = card.textContent.toLowerCase();
+    const cat = parseInt(card.dataset.category || '0');
+    const matchSearch = !q || text.includes(q);
+    const matchCat = activeFilter === 0 || cat === activeFilter;
+    card.style.display = (matchSearch && matchCat) ? '' : 'none';
+  });
+  document.querySelectorAll('.section-label').forEach(lbl => {
+    lbl.style.display = (activeFilter === 0 && !q) ? '' : 'none';
+  });
+}
+function filterCategory(c) {
+  activeFilter = c;
+  document.querySelectorAll('.controls button[data-filter]').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-filter="${c}"]`).classList.add('active');
+  filterItems();
+}
+function expandAll() { document.querySelectorAll('.card').forEach(c => { if (c.style.display !== 'none') c.classList.add('open'); }); }
+function collapseAll() { document.querySelectorAll('.card').forEach(c => c.classList.remove('open')); document.querySelectorAll('.bullet').forEach(b => b.classList.remove('expanded')); }
+
+const chartDefs = {
+  chartMtu: () => new Chart(document.getElementById('chartMtu'), {
+    data: {
+      labels: ['Mar-24','Mar-25','Sep-25','Mar-26','Sep-26'],
+      datasets: [
+        { type:'bar', label:'MTUs (M)', data:[1.11,10.68,21.03,29.35,40.05], backgroundColor:'#4f46e5', yAxisID:'y' },
+        { type:'line', label:'% MTUs loan-eligible', data:[5.54,null,null,null,12.21], borderColor:'#f59e0b', backgroundColor:'#f59e0b', spanGaps:true, yAxisID:'y1' }
+      ]
+    },
+    options: { responsive:true, scales:{ y:{beginAtZero:true,title:{display:true,text:'MTU (M)'}}, y1:{position:'right',beginAtZero:true,max:15,grid:{drawOnChartArea:false},title:{display:true,text:'% eligible'}} } }
+  }),
+  chartRunoff: () => new Chart(document.getElementById('chartRunoff'), {
+    type:'bar',
+    data: {
+      labels: ['FY25','FY26','H1 FY27'],
+      datasets: [
+        { label:'Disbursed', data:[13453,23276,21215], backgroundColor:'#4f46e5' },
+        { label:'Net AUM added', data:[152,4527,8760], backgroundColor:'#10b981' },
+        { label:'Run-off', data:[13301,14749,12455], backgroundColor:'#ef4444' }
+      ]
+    },
+    options: { responsive:true, scales:{ y:{beginAtZero:true,title:{display:true,text:'₹ Cr'}} } }
+  }),
+  chartPeers: () => new Chart(document.getElementById('chartPeers'), {
+    data: {
+      labels: ['Navi','Moneyview','Kissht','Poonawalla'],
+      datasets: [
+        { type:'bar', label:'H1 FY27 consol. PBT (₹ Cr)', data:[249,502,282,913], backgroundColor:['#4f46e5','#10b981','#8b5cf6','#94a3b8'], yAxisID:'y' },
+        { type:'line', label:'Gross Stage 3 (%)', data:[1.31,2.74,2.15,1.20], borderColor:'#ef4444', backgroundColor:'#ef4444', yAxisID:'y1' }
+      ]
+    },
+    options: { responsive:true, scales:{ y:{beginAtZero:true,title:{display:true,text:'PBT ₹ Cr'}}, y1:{position:'right',beginAtZero:true,grid:{drawOnChartArea:false},title:{display:true,text:'GS3 %'}} } }
+  })
+};
+function initChart(id) { if (chartDefs[id]) chartDefs[id](); }
+document.addEventListener('DOMContentLoaded', () => {
+  const obs = new MutationObserver(muts => {
+    muts.forEach(m => {
+      if (m.target.classList.contains('open')) {
+        m.target.querySelectorAll('canvas').forEach(canvas => {
+          if (!canvas.dataset.init) { canvas.dataset.init = '1'; initChart(canvas.id); }
+        });
+      }
+    });
+  });
+  document.querySelectorAll('.card').forEach(c => obs.observe(c, { attributes: true, attributeFilter: ['class'] }));
+});
+
+// Commenting — posts to feedback server (relative URL; served by same server)
+(function(){
+  const FEEDBACK_URL = '/feedback';
+  document.querySelectorAll('.bullet').forEach(bullet => {
+    const btn = document.createElement('button');
+    btn.className = 'comment-btn';
+    btn.textContent = 'Comment';
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      if (bullet.querySelector('.comment-form')) return;
+      const form = document.createElement('div');
+      form.className = 'comment-form';
+      form.innerHTML = '<textarea placeholder="Your feedback..."></textarea><button type="button">Send</button>';
+      form.querySelector('button').onclick = function(ev) {
+        ev.stopPropagation();
+        const text = form.querySelector('textarea').value.trim();
+        if (!text) return;
+        const card = bullet.closest('.card');
+        const payload = {
+          comment: text,
+          section: card ? card.querySelector('.card-title')?.textContent || '' : '',
+          target: bullet.querySelector('.bullet-text')?.textContent?.slice(0, 200) || '',
+          bullet_num: bullet.querySelector('.bullet-num')?.textContent || ''
+        };
+        fetch(FEEDBACK_URL, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) })
+          .then(r => { if(r.ok){ form.remove(); showToast('Feedback sent!'); } else { showToast('Error sending feedback'); } })
+          .catch(() => showToast('Server not running'));
+      };
+      bullet.appendChild(form);
+      form.querySelector('textarea').focus();
+    };
+    bullet.querySelector('.bullet-summary').appendChild(btn);
+  });
+  function showToast(msg) {
+    const t = document.createElement('div');
+    t.className = 'comment-toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+})();
+</script>
+</body>
+</html>
